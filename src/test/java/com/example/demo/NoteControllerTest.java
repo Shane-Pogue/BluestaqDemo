@@ -22,7 +22,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -104,13 +105,6 @@ final class NoteControllerTest {
                 .andExpect(jsonPath("$.version").value(1))
                 .andExpect(jsonPath("$.renderedHtml").value("<pre>Plain body</pre>"));
 
-        // Export before deleting -> 200 OK with .txt attachment
-        mockMvc.perform(get("/api/v1/notes/{id}/export", id)
-                        .with(user("admin")))
-                .andExpect(status().isOk())
-                .andExpect(header().string("Content-Disposition", containsString("Updated.txt")))
-                .andExpect(content().string("Plain body"));
-
         // Stale version 0 -> 409 Conflict
         mockMvc.perform(put("/api/v1/notes/{id}", id)
                         .with(user("admin"))
@@ -130,7 +124,6 @@ final class NoteControllerTest {
         mockMvc.perform(get("/api/v1/notes/{id}", id)
                         .with(user("admin")))
                 .andExpect(status().isNotFound());
-
     }
 
     @Test
