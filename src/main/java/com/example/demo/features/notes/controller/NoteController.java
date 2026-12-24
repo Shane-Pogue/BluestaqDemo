@@ -72,6 +72,22 @@ public class NoteController {
         return ResponseEntity.noContent().build();
     }
 
+    @GetMapping("/{noteId}/export")
+    public ResponseEntity<byte[]> exportNote(@PathVariable Long noteId) {
+        NoteDTO note = noteUseCase.getNoteById(noteId);
+        String extension = (note.format() == NoteFormat.PLAIN_TEXT) ? ".txt" : ".md";
+        String safeFilename = note.title().replaceAll("[^a-zA-Z0-9._-]", "_") + extension;
+        MediaType mediaType = (note.format() == NoteFormat.PLAIN_TEXT)
+                ? MediaType.TEXT_PLAIN
+                : MediaType.parseMediaType("text/markdown; charset=UTF-8");
+
+        return ResponseEntity.ok()
+                .contentType(mediaType)
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + safeFilename + "\"")
+                .body(note.content().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+
     private ResponseEntity<NoteDTO> createdResponse(NoteDTO created) {
         URI location = ServletUriComponentsBuilder.fromCurrentContextPath()
                 .path("/api/v1/notes/{noteId}")

@@ -145,6 +145,14 @@
         actions.className = 'row';
         actions.style.marginTop = '0.75rem';
 
+        const exportLink = document.createElement('a');
+        exportLink.href = `${API}/${n.id}/export`;
+        exportLink.textContent = 'Download';
+        exportLink.style.cssText = 'padding: 0.5rem 1rem; background: #059669; color: #fff; text-decoration: none; border-radius: 4px; font-size: 0.875rem;';
+
+        actions.append(editBtn, exportLink, delBtn);
+
+
         const editBtn = document.createElement('button');
         editBtn.textContent = 'Edit';
         editBtn.onclick = () => startEdit(n.id);
