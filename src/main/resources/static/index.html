@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Notes</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 780px; margin: 2rem auto; padding: 0 1rem; background: #121212; color: #eee; }
+        input, textarea, select { width: 100%; box-sizing: border-box; margin-bottom: 0.75rem; padding: 0.6rem; background: #1e1e1e; border: 1px solid #333; color: #fff; border-radius: 4px; }
+        .row { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.75rem; }
+        .row > * { margin-bottom: 0; }
+        button { padding: 0.5rem 1rem; cursor: pointer; background: #2563eb; color: #fff; border: none; border-radius: 4px; }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        button.danger { background: #dc2626; }
+        button.secondary { background: #4b5563; }
+        .note { background: #1e1e1e; border: 1px solid #333; padding: 1rem; border-radius: 6px; margin-top: 1rem; }
+        .meta { font-size: 0.8rem; color: #9ca3af; margin-bottom: 0.5rem; }
+        .error { background: #7f1d1d; color: #fecaca; padding: 0.75rem; border-radius: 4px; margin-bottom: 1rem; }
+        .rendered { line-height: 1.5; }
+        .rendered pre { background: #111; padding: 0.75rem; border-radius: 4px; overflow-x: auto; }
+        .rendered code { background: #262626; padding: 0.1rem 0.3rem; border-radius: 3px; }
+        .rendered blockquote { border-left: 3px solid #4b5563; margin: 0.5rem 0; padding-left: 0.75rem; color: #d1d5db; }
+        .pager { display: flex; align-items: center; gap: 0.75rem; margin-top: 1.5rem; }
+    </style>
+</head>
+<body>
+<h1>Notes</h1>
+<div id="errorBox" class="error" hidden></div>
+
+<div class="row">
+    <input type="search" id="searchInput" placeholder="Search title or content...">
+    <label style="white-space: nowrap; cursor: pointer;">
+        <input type="file" id="fileInput" accept=".md,.markdown,.txt,.text,.log,.csv,.json" hidden>
+        <button type="button" class="secondary" onclick="document.getElementById('fileInput').click()">Import File</button>
+    </label>
+</div>
+
+<form id="noteForm">
+    <input type="hidden" id="noteId">
+    <input type="hidden" id="noteVersion">
+    <div class="row">
+        <input type="text" id="title" placeholder="Title" required maxlength="150" style="flex: 3;">
+        <select id="format" style="flex: 1;">
+            <option value="MARKDOWN">Markdown</option>
+            <option value="PLAIN_TEXT">Plain Text</option>
+        </select>
+    </div>
+    <textarea id="content" rows="5" placeholder="Write your note (Markdown supported)..." required maxlength="50000"></textarea>
+    <div class="row">
+        <button type="submit" id="saveBtn">Create Note</button>
+        <button type="button" class="secondary" id="cancelBtn" hidden>Cancel</button>
+    </div>
+</form>
+
+<div id="notesList"></div>
+
+<div class="pager" id="pager" hidden>
+    <button type="button" class="secondary" id="prevBtn">Previous</button>
+    <span id="pageInfo"></span>
+    <button type="button" class="secondary" id="nextBtn">Next</button>
+</div>
+
+<script>
+    const API = '/api/v1/notes';
+    const PAGE_SIZE = 20;
+    const notesStore = new Map();
+    let currentPage = 0;
+    let searchTimer = null;
+
+    const form = document.getElementById('noteForm');
+    const errorBox = document.getElementById('errorBox');
+    const searchInput = document.getElementById('searchInput');
+    const fileInput = document.getElementById('fileInput');
+    const idInput = document.getElementById('noteId');
+    const versionInput = document.getElementById('noteVersion');
+    const titleInput = document.getElementById('title');
+    const formatInput = document.getElementById('format');
+    const contentInput = document.getElementById('content');
+    const saveBtn = document.getElementById('saveBtn');
+    const cancelBtn = document.getElementById('cancelBtn');
+    const list = document.getElementById('notesList');
+    const pager = document.getElementById('pager');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const pageInfo = document.getElementById('pageInfo');
+
+    function getCsrfToken() {
+      const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/);
+      return match ? decodeURIComponent(match[1]) : '';
+    }
+
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.hidden = !msg;
+    }
+
+    async function apiFetch(url, options = {}) {
+      const headers = { ...(options.headers || {}) };
+      if (options.method && options.method !== 'GET') {
+        headers['X-XSRF-TOKEN'] = getCsrfToken();
+      }
+      const res = await fetch(url, { ...options, headers });
+      if (res.ok) {
+        showError('');
+        return res.status === 204 ? null : res.json();
+      }
+      let detail = `Request failed (${res.status})`;
+      try {
+        const problem = await res.json();
+        if (problem.detail) detail = problem.detail;
+      } catch (_) {}
+      showError(detail);
+      return undefined;
+    }
+
+    async function loadNotes(page = currentPage) {
+      const q = searchInput.value.trim();
+      const params = new URLSearchParams({ page, size: PAGE_SIZE });
+      if (q) params.set('q', q);
+
+      const data = await apiFetch(`${API}?${params}`);
+      if (!data) return;
+
+      currentPage = data.page.number;
+      notesStore.clear();
+      list.innerHTML = '';
+
+      for (const n of data.content) {
+        notesStore.set(n.id, n);
+
+        const card = document.createElement('div');
+        card.className = 'note';
+
+        const h3 = document.createElement('h3');
+        h3.textContent = n.title;
+
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = `${n.format} • Updated: ${new Date(n.updatedAt).toLocaleString()} (v${n.version})`;
+
+        const body = document.createElement('div');
+        body.className = 'rendered';
+        body.innerHTML = n.renderedHtml;
+
+        const actions = document.createElement('div');
+        actions.className = 'row';
+        actions.style.marginTop = '0.75rem';
+
+        const editBtn = document.createElement('button');
+        editBtn.textContent = 'Edit';
+        editBtn.onclick = () => startEdit(n.id);
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'danger';
+        delBtn.textContent = 'Delete';
+        delBtn.onclick = () => deleteNote(n.id, delBtn);
+
+        actions.append(editBtn, delBtn);
+        card.append(h3, meta, body, actions);
+        list.appendChild(card);
+      }
+
+      pager.hidden = data.page.totalPages <= 1;
+      pageInfo.textContent = `Page ${data.page.number + 1} of ${Math.max(1, data.page.totalPages)}`;
+      prevBtn.disabled = data.page.number <= 0;
+      nextBtn.disabled = data.page.number + 1 >= data.page.totalPages;
+    }
+
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      saveBtn.disabled = true;
+      try {
+        const id = idInput.value ? Number(idInput.value) : null;
+        const payload = {
+          id,
+          title: titleInput.value,
+          content: contentInput.value,
+          format: formatInput.value,
+          version: id !== null ? Number(versionInput.value) : null
+        };
+
+        const result = await apiFetch(id !== null ? `${API}/${id}` : API, {
+          method: id !== null ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (result) {
+          resetForm();
+          await loadNotes(id !== null ? currentPage : 0);
+        }
+      } finally {
+        saveBtn.disabled = false;
+      }
+    };
+
+    fileInput.onchange = async () => {
+      const file = fileInput.files[0];
+      if (!file) return;
+      const formData = new FormData();
+      formData.append('file', file);
+      const result = await apiFetch(`${API}/import`, { method: 'POST', body: formData });
+      fileInput.value = '';
+      if (result) await loadNotes(0);
+    };
+
+    searchInput.oninput = () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => loadNotes(0), 250);
+    };
+
+    function startEdit(id) {
+      const note = notesStore.get(id);
+      if (!note) return;
+      idInput.value = note.id;
+      versionInput.value = note.version;
+      titleInput.value = note.title;
+      formatInput.value = note.format;
+      contentInput.value = note.content;
+      saveBtn.textContent = 'Update Note';
+      cancelBtn.hidden = false;
+      titleInput.focus();
+    }
+
+    async function deleteNote(id, btn) {
+      btn.disabled = true;
+      try {
+        const res = await apiFetch(`${API}/${id}`, { method: 'DELETE' });
+        if (res !== undefined) {
+          if (Number(idInput.value) === id) resetForm();
+          await loadNotes(currentPage);
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function resetForm() {
+      idInput.value = '';
+      versionInput.value = '';
+      form.reset();
+      formatInput.value = 'MARKDOWN';
+      saveBtn.textContent = 'Create Note';
+      cancelBtn.hidden = true;
+    }
+
+    prevBtn.onclick = () => loadNotes(currentPage - 1);
+    nextBtn.onclick = () => loadNotes(currentPage + 1);
+    cancelBtn.onclick = resetForm;
+    loadNotes(0);
+</script>
+</body>
+</html>
