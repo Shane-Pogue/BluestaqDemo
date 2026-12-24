@@ -84,7 +84,7 @@ Architectural Decisions & Engineering Rationale
 
 4. Server-Side Markdown Rendering with Native HTML Escaping
 
-• Decision: Rendered Markdown to HTML on the backend using CommonMark with .escapeHtml(true) and .sanitizeUrls(true) rather than shipping a heavy client-side JavaScript Markdown parser or extra sanitization libraries.
+• Decision: Rendered Markdown to HTML on the backend using CommonMark with .escapeHtml(true) and .sanitizeUrls(true) rather than shipping a heavy client-side JavaScript Markdown parser.
 • Why: Keeps the frontend to a single zero-build index.html file, neutralizes DOM-based XSS vectors (<script>, onerror, javascript: URIs) at the server boundary before reaching the browser, and minimizes third-party dependency surface area.
 
 5. Optimistic Locking (@Version) & Escaped LIKE Search
@@ -106,6 +106,35 @@ Architectural Decisions & Engineering Rationale
 
 • Decision: Separated cross-cutting execution timing (LoggingAspect, @Order(8)) and failure auditing (ErrorHandlingAspect, @Order(9)) using named pointcuts and the least-powerful advice types (@Around only where duration measurement spans target invocation; @AfterThrowing for exception telemetry), and attached explicit .with(user(...)) post-processors in NoteControllerTest.
 • Why: Ensures deterministic aspect precedence, keeps business services free of logging/auditing boilerplate (Single Responsibility Principle), and guarantees reproducible security context propagation across standard and multipart MockMvc tests.
+
+Implementation Retrospective: What Took the Longest
+
+1. Spring Boot 4.2 + Java 25 Toolchain & Proxy Alignment:
+   • Spring Boot 4.2's modularized starter architecture (spring-boot-starter-webmvc-test, spring-boot-starter-data-jpa-test) and Spring Boot's default CGLIB class-based proxying required carefully balancing final class enforcement (for domain/entity/DTO immutability) against Spring stereotype beans (@Service, @Repository, @Aspect) that require runtime subclassing.
+   • Aligning bytecode compilation (options.release = 21 on a Java 25 toolchain) was also necessary so ArchUnit's ASM bytecode scanner could inspect compiled classes cleanly.
+2. Spring Security 7 Cookie-CSRF + Hybrid Auth + MockMvc Testing:
+   • Ensuring browser sessions automatically received an initialized XSRF-TOKEN cookie on initial GET requests (via CsrfCookieFilter) while exempting stateless Authorization: Basic CLI requests took careful filter-chain configuration and explicit SecurityMockMvcRequestPostProcessors wiring across JSON and multipart tests.
+3. Multi-Format Ingestion & Boundary Hardening:
+   • Building uniform handling across JSON payloads, raw text/plain / text/markdown streams (with automatic # Heading title extraction), and multipart file uploads—while rejecting malformed binary bytes via strict UTF-8 CodingErrorAction.REPORT decoding and escaping SQL LIKE wildcards—required iterative boundary testing.
+
+Future Roadmap (Features Deferred Due to Time Constraints)
+
+With additional development time, the following enhancements would be prioritized:
+1. Dedicated Modern Frontend SPA (React + TypeScript or Angular):
+   • Why it was deferred: A zero-build vanilla HTML/JS client (index.html) was used to prioritize backend domain architecture, security hardening, and test coverage within the time limit without introducing Node/npm build pipeline complexity.
+   • Next step: Replace the static index.html with a dedicated TypeScript SPA (e.g., React + Vite or Angular) featuring a split-pane live Markdown editor/preview, client-side caching/optimistic UI updates (TanStack Query), keyboard shortcuts, WCAG AA accessibility compliance, and automated frontend component/E2E tests (Vitest + Playwright).
+2. Versioned Database Migrations with Flyway + Testcontainers:
+   • Why it was deferred: Flyway was initially prototyped (V1__create_notes_table.sql, V2__add_note_format.sql), but removed during final hardening to avoid H2 MODE=PostgreSQL vs. Hibernate 7 TIMESTAMP WITH TIME ZONE validation friction under tight time constraints.
+   • Next step: Re-introduce Flyway alongside Testcontainers (PostgreSQL) for integration tests so schema migrations (ddl-auto: validate) execute against an identical PostgreSQL engine in both tests and production.
+3. Granular HTML Sanitization via OWASP Java HTML Sanitizer:
+   • Why it was deferred: OWASP Java HTML Sanitizer (HtmlPolicyBuilder) was initially integrated to strip unsafe tags/attributes while allowing rich inline HTML, then replaced with CommonMark's native .escapeHtml(true) and .sanitizeUrls(true) to reduce dependency surface area and simplify rendering behavior within the time window.
+   • Next step: Re-introduce OWASP Java HTML Sanitizer with a strict allowlist policy if users need safe inline HTML (such as <kbd>, <mark>, or custom callout blocks) inside Markdown notes while still stripping <script>, event handlers, and unsafe <input> types.
+4. Note Export / Download Endpoints (GET /api/v1/notes/{noteId}/export):
+   • Complement the POST /api/v1/notes/import workflow by allowing users to download any note directly as a .md or .txt file with Content-Disposition: attachment headers.
+5. PostgreSQL Full-Text Search (tsvector / GIN Indexing) & Tagging:
+   • Upgrade escaped LIKE queries to native PostgreSQL tsvector full-text search with relevance ranking and add note tags/folders for larger note collections.
+6. Automated CI/CD Pipeline:
+   • Add a GitHub Actions workflow running gradle test, Docker image builds, and dependency vulnerability scanning on every push.
 
 Project Structure
 
