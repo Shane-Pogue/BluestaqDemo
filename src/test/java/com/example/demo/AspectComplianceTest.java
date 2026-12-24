@@ -14,8 +14,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.annotation.Order;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @SpringBootTest
 final class AspectComplianceTest {
@@ -24,14 +30,14 @@ final class AspectComplianceTest {
     private NoteUseCase noteUseCase;
 
     @Test
-    void aop5_loggingAspectExecutesBeforeErrorHandlingAspect() {
+    void loggingAspectExecutesBeforeErrorHandlingAspect() {
         int loggingOrder = LoggingAspect.class.getAnnotation(Order.class).value();
         int errorOrder = ErrorHandlingAspect.class.getAnnotation(Order.class).value();
         assertTrue(loggingOrder < errorOrder, "LoggingAspect (8) must precede ErrorHandlingAspect (9)");
     }
 
     @Test
-    void aop8_unitTestAdviceInIsolation() throws Throwable {
+    void aspectsExecuteCorrectlyInIsolation() throws Throwable {
         LoggingAspect loggingAspect = new LoggingAspect();
         ProceedingJoinPoint pjp = mock(ProceedingJoinPoint.class);
         Signature signature = mock(Signature.class);
@@ -53,7 +59,7 @@ final class AspectComplianceTest {
     }
 
     @Test
-    void aop8_integrationTestWeavingActivatesOnServiceBean() {
+    void aspectsWeaveIntoSpringServiceBeans() {
         var created = noteUseCase.createNote(new NoteDTO(null, "AOP Test", "Body", null, null, null, null, null));
         assertNotNull(created.id());
         assertThrows(NoteNotFoundException.class, () -> noteUseCase.getNoteById(999_999L));

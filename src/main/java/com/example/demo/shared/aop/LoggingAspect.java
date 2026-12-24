@@ -19,7 +19,7 @@ public class LoggingAspect {
     @Pointcut("execution(public * com.example.demo.features..service..*(..))")
     public void allPublicFeatureServiceMethods() {}
 
-    // AOP-4 justification: (b) return value / execution duration measurement across target completion
+    // @Around required to measure elapsed execution duration across method invocation
     @Around("allPublicFeatureServiceMethods()")
     public Object logServiceExecution(ProceedingJoinPoint joinPoint) throws Throwable {
         long startMillis = System.currentTimeMillis();

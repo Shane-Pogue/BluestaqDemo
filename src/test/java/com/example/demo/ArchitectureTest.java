@@ -7,18 +7,23 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import org.junit.jupiter.api.Test;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Repository;
+import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.RestController;
 
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.*;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-final class WdcsArchitectureTest {
+final class ArchitectureTest {
 
     private final JavaClasses importedClasses = new ClassFileImporter()
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
             .importPackages("com.example.demo");
 
     @Test
-    void abs1_domainClassesMustNotUseFrameworkAnnotations() {
+    void domainClassesMustNotDependOnPersistenceOrFrameworkAnnotations() {
         noClasses().that().resideInAPackage("..domain..")
                 .should().beAnnotatedWith(Entity.class)
                 .orShould().beAnnotatedWith(Table.class)
@@ -34,35 +39,35 @@ final class WdcsArchitectureTest {
     }
 
     @Test
-    void enc3_controllersMustNotDependOnEntitiesOrInfrastructure() {
+    void controllersMustNotAccessDatabaseEntitiesOrInfrastructureDirectly() {
         noClasses().that().areAnnotatedWith(RestController.class)
                 .should().dependOnClassesThat().resideInAnyPackage("..entity..", "..infrastructure..")
                 .check(importedClasses);
     }
 
     @Test
-    void dip5_servicesMustNotDependOnEntitiesOrInfrastructure() {
+    void servicesMustDependOnlyOnAbstractionsNotInfrastructureOrEntities() {
         noClasses().that().resideInAPackage("..service..")
                 .should().dependOnClassesThat().resideInAnyPackage("..entity..", "..infrastructure..")
                 .check(importedClasses);
     }
 
     @Test
-    void inh3_applicationClassesMustBeFinalUnlessSpringProxiedOrAbstract() {
+    void nonProxiedModelAndDataClassesMustBeFinal() {
         classes().that().resideInAnyPackage("..domain..", "..dto..", "..entity..", "..infrastructure..")
                 .and().areTopLevelClasses()
                 .and().areNotInterfaces()
                 .and().areNotEnums()
                 .and().doNotHaveModifier(JavaModifier.ABSTRACT)
-                .and().areNotAnnotatedWith(org.springframework.stereotype.Component.class)
-                .and().areNotAnnotatedWith(org.springframework.stereotype.Service.class)
-                .and().areNotAnnotatedWith(org.springframework.stereotype.Repository.class)
+                .and().areNotAnnotatedWith(Component.class)
+                .and().areNotAnnotatedWith(Service.class)
+                .and().areNotAnnotatedWith(Repository.class)
                 .should().haveModifier(JavaModifier.FINAL)
                 .check(importedClasses);
     }
 
     @Test
-    void enc1_allInstanceFieldsMustBePrivateOrProtected() {
+    void instanceFieldsMustBeEncapsulatedAsPrivateOrProtected() {
         fields().that().areDeclaredInClassesThat().resideInAPackage("com.example.demo..")
                 .and().areNotStatic()
                 .should().bePrivate()
